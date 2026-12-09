@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration (paste it into SignPath: project ▸ Artifact configurations ▸ default).
+     Used twice per release: first for the app, then for the installer that contains the signed app.
+     Each time the artifact is a GitHub Actions zip with exactly one .exe. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="*.exe" product-name="DeskFences" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

@@ -1,0 +1,9 @@
+# build output
+bin/
+obj/
+dist/
+signed/
+
+# local test scripts, logs and screenshots: only the icon generator is part of the build
+tools/*
+!tools/MakeIcon.cs

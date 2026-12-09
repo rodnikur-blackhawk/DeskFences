@@ -1,0 +1,118 @@
+name: Build and release
+
+# Every push and pull request: build and keep the installer as a workflow artifact.
+# A tag vX.Y.Z (equal to AssemblyInformationalVersion in src/AssemblyInfo.cs): a GitHub release with the installer.
+# Once the SignPath project is set up (repository variable SIGNPATH_ORGANIZATION_ID and secret SIGNPATH_API_TOKEN),
+# release builds are signed: first the app, then the installer built around the signed app.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write   # creating the release
+      actions: read     # SignPath reads the uploaded artifacts
+    env:
+      SIGN: ${{ startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String src/AssemblyInfo.cs -Pattern 'AssemblyInformationalVersion\("([^"]+)"\)').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") { throw "Tag $env:GITHUB_REF_NAME does not match version $v in src/AssemblyInfo.cs" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build app
+        shell: pwsh
+        run: ./build.ps1 -Stage app
+
+      - name: Upload unsigned app
+        if: env.SIGN == 'true'
+        id: app-unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-unsigned
+          path: bin/DeskFences.exe
+          if-no-files-found: error
+
+      - name: Sign app (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: deskfences
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.app-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600   # each request waits for manual approval in SignPath
+          output-artifact-directory: signed/app
+          parameters: |
+            version: ${{ toJSON(steps.ver.outputs.version) }}
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $app = if ($env:SIGN -eq 'true') { 'signed/app/DeskFences.exe' } else { 'bin/DeskFences.exe' }
+          ./build.ps1 -Stage setup -AppExe $app
+
+      - name: Upload unsigned installer
+        if: env.SIGN == 'true'
+        id: setup-unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: setup-unsigned
+          path: dist/DeskFencesSetup.exe
+          if-no-files-found: error
+
+      - name: Sign installer (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: deskfences
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.setup-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed/setup
+          parameters: |
+            version: ${{ toJSON(steps.ver.outputs.version) }}
+
+      - name: Check signatures
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item signed/setup/DeskFencesSetup.exe dist/DeskFencesSetup.exe -Force
+          foreach ($f in 'signed/app/DeskFences.exe', 'dist/DeskFencesSetup.exe') {
+            $s = Get-AuthenticodeSignature $f
+            if ($s.Status -ne 'Valid') { throw "$f is not validly signed: $($s.Status)" }
+            "$f signed by $($s.SignerCertificate.Subject)"
+          }
+
+      - name: Keep the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: DeskFencesSetup-${{ steps.ver.outputs.version }}
+          path: dist/DeskFencesSetup.exe
+          if-no-files-found: error
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME dist/DeskFencesSetup.exe --title "DeskFences $env:GITHUB_REF_NAME" --generate-notes
