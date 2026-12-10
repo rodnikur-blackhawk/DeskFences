@@ -74,7 +74,9 @@ namespace DeskFences
                 ResizeMode = ResizeMode.NoResize,
                 SizeToContent = SizeToContent.WidthAndHeight,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                Topmost = true,
+                // This is a non-modal tool window. Keeping it topmost blocks the widgets and their popup menus
+                // after the timer is opened, even though the rest of DeskFences is meant to stay usable.
+                Topmost = false,
                 ShowInTaskbar = false,
                 Background = Brushes.Transparent,
                 FontFamily = host.UiFont,

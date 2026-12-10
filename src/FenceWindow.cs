@@ -382,6 +382,8 @@ namespace DeskFences
             pickBtn.Visibility = Visibility.Collapsed;
 
             List<FsItem> found;
+            HashSet<string> previousPaths = shownPaths;
+            string previousFolder = shownFolder;
             if (Cfg.IsDesktop)
             {
                 current = Host.Desktop.UserDir;
@@ -430,11 +432,14 @@ namespace DeskFences
             selectAfterReload = null;
 
             // A new icon arrived (not just a different folder opened) → grow so it is visible without scrolling.
-            bool added = shownPaths != null && string.Equals(shownFolder, current, StringComparison.OrdinalIgnoreCase)
-                         && found.Any(f => !shownPaths.Contains(f.Path));
-            shownPaths = new HashSet<string>(found.Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
+            var currentPaths = new HashSet<string>(found.Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
+            bool sameFolder = previousPaths != null && string.Equals(previousFolder, current, StringComparison.OrdinalIgnoreCase);
+            bool added = sameFolder && currentPaths.Any(p => !previousPaths.Contains(p));
+            bool removed = sameFolder && previousPaths.Any(p => !currentPaths.Contains(p));
+            shownPaths = currentPaths;
             shownFolder = current;
             if (added) Dispatcher.BeginInvoke(new Action(GrowToFit), DispatcherPriority.Loaded);
+            else if (removed) Dispatcher.BeginInvoke(new Action(ShrinkToFit), DispatcherPriority.Loaded);
 
             countText.Text = items.Count > 0 ? items.Count.ToString() : "";
             ApplyFilter();
@@ -454,6 +459,20 @@ namespace DeskFences
                                           .DefaultIfEmpty(SystemParameters.WorkArea.Bottom).First();
             double h = Math.Min(ActualHeight + need, bottom - Top - 8);
             if (h <= ActualHeight + 0.5) return;
+            Height = Math.Round(h);
+            Cfg.Height = Cfg.ExpandedHeight = Height;
+            Host.SaveSoon();
+        }
+
+        /// <summary>Shrinks after items leave, once the remaining content fits without scrolling.</summary>
+        void ShrinkToFit()
+        {
+            if (Cfg.Collapsed || Cfg.Locked || !IsLoaded || !IsVisible) return;
+            UpdateLayout();
+            double spare = scroller.ViewportHeight - scroller.ExtentHeight;
+            if (spare <= 0.5) return; // keep the current height if the remaining content still needs scrolling
+            double h = Math.Max(MinHeight, ActualHeight - spare);
+            if (h >= ActualHeight - 0.5) return;
             Height = Math.Round(h);
             Cfg.Height = Cfg.ExpandedHeight = Height;
             Host.SaveSoon();

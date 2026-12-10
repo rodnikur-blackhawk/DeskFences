@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace DeskFences
 {
@@ -10,6 +11,9 @@ namespace DeskFences
     /// </summary>
     internal static class L
     {
+        [DllImport("kernel32.dll")]
+        static extern ushort GetUserDefaultUILanguage();
+
         /// <summary>True while the UI is in English.</summary>
         public static bool En;
 
@@ -20,7 +24,11 @@ namespace DeskFences
             else if (lang == "en") En = true;
             else
             {
-                string ui = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+                // CurrentUICulture can be overridden per thread or by the process. Follow the Windows
+                // display language selected for this user, then fall back to .NET's UI culture if needed.
+                string ui;
+                try { ui = CultureInfo.GetCultureInfo(GetUserDefaultUILanguage()).TwoLetterISOLanguageName; }
+                catch { ui = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName; }
                 En = ui != "uk" && ui != "ru" && ui != "be";
             }
         }

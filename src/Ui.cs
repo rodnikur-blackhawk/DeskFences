@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shell;
 
@@ -135,19 +136,24 @@ namespace DeskFences
 
         public static void OpenAtMouse(ContextMenu m, UIElement target)
         {
-            m.Placement = PlacementMode.MousePoint;
-            m.HorizontalOffset = -8;
-            m.VerticalOffset = -8;
             if (target != null)
             {
                 // Menu of a widget: the widget itself must be the active window, otherwise the menu closes at once.
                 m.PlacementTarget = target;
+                // MousePoint is unreliable when a target is set: WPF can treat the mouse position as
+                // screen coordinates instead of coordinates in the target, which puts the menu at (0, 0).
+                Point p = Mouse.GetPosition(target);
+                m.Placement = PlacementMode.RelativePoint;
+                m.HorizontalOffset = p.X - 8;
+                m.VerticalOffset = p.Y - 8;
                 var w = Window.GetWindow(target);
                 if (w != null && !w.IsActive) w.Activate();
             }
             else
             {
                 // Tray menu: there is no window of ours, so make the menu foreground to let a click elsewhere close it.
+                // With no PlacementTarget, MousePoint uses the actual screen cursor position (including the tray).
+                m.Placement = PlacementMode.MousePoint;
                 m.Opened += delegate
                 {
                     var src = PresentationSource.FromVisual(m) as HwndSource;

@@ -54,7 +54,8 @@ namespace DeskFences
             rootGrid.DragOver += OnDragOver;
             rootGrid.DragLeave += (s, e) => { SetDropFolder(null); DragKit.Leave(this, e); };
             rootGrid.Drop += OnDrop;
-            Deactivated += delegate { ClearSelection(); };
+            // Like Explorer, keep selected desktop icons selected when a menu, dialog, or another window opens.
+            Deactivated += delegate { RefreshVisuals(); };
             PreviewKeyDown += OnKey;
             Loaded += delegate { Reload(); };
         }
@@ -154,7 +155,8 @@ namespace DeskFences
         {
             var b = it.View;
             if (it == dropFolder) { b.Background = Host.AccentSelBrush; b.BorderBrush = Host.AccentBrush; return; }
-            if (it.Selected) { b.Background = Host.AccentSelBrush; b.BorderBrush = Host.AccentSelBorder; }
+            if (it.Selected && !IsActive) { b.Background = Host.InactiveSelBrush; b.BorderBrush = Brushes.Transparent; }
+            else if (it.Selected) { b.Background = Host.AccentSelBrush; b.BorderBrush = Host.AccentSelBorder; }
             else if (b.IsMouseOver) { b.Background = Ui.DeskHover; b.BorderBrush = Brushes.Transparent; }
             else { b.Background = ClickableClear; b.BorderBrush = Brushes.Transparent; } // alpha 1: still clickable
         }
@@ -162,6 +164,7 @@ namespace DeskFences
         void RefreshVisuals() { foreach (var i in items) UpdateVisual(i); }
 
         void ClearSelection() { foreach (var i in items) i.Selected = false; RefreshVisuals(); }
+        public void DropSelection() { if (items.Any(i => i.Selected)) ClearSelection(); }
         void SelectOnly(FsItem it) { foreach (var i in items) i.Selected = i == it; }
         List<FsItem> Selected() { return items.Where(i => i.Selected).ToList(); }
 

@@ -734,6 +734,7 @@ namespace DeskFences
         internal void OnSectionActivated(FenceWindow w)
         {
             foreach (var f in Widgets.OfType<FenceWindow>()) if (f != w) f.DropSelection();
+            if (layer != null) layer.DropSelection();
             ExplorerIcons.DeselectDesktop();
         }
 

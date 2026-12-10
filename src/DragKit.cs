@@ -43,7 +43,18 @@ namespace DeskFences
                 }
                 catch (Exception ex) { App.Log(ex); }
             }
-            DragDrop.DoDragDrop(source, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+            try { DragDrop.DoDragDrop(source, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link); }
+            finally
+            {
+                // A drop on Explorer or a cancelled drag can bypass our WPF Drop event. Always release
+                // the shell's target helper so its last drag image/description cannot linger on screen.
+                if (entered != null)
+                {
+                    try { if (TargetHelper != null) TargetHelper.DragLeave(); } catch { }
+                    entered = null;
+                    lastDescription = null;
+                }
+            }
         }
 
         /// <summary>The same data object Explorer makes for files: file list, shell item list, names…</summary>
@@ -191,9 +202,10 @@ namespace DeskFences
                 var com = e.Data as ComDataObject;
                 if (com != null) SetDescription(com, DragDropEffects.None, null, null);
                 TargetHelper.DragLeave();
+                entered = null;
+                lastDescription = null;
             }
-            catch { }
-            entered = null;
+            catch { /* Keep the target state so the source's DoDragDrop finally can retry cleanup. */ }
         }
 
         /// <summary>True while the mouse is inside the window's rectangle.</summary>
@@ -211,8 +223,10 @@ namespace DeskFences
             var h = TargetHelper;
             if (com == null || h == null || entered == null) { entered = null; return; }
             var pt = CursorPx();
-            try { h.Drop(com, ref pt, (int)e.Effects); } catch { }
+            try { h.Drop(com, ref pt, (int)e.Effects); }
+            catch { try { h.DragLeave(); } catch { } }
             entered = null;
+            lastDescription = null;
         }
 
         static void SetDescription(ComDataObject com, DragDropEffects effect, string message, string insert)
