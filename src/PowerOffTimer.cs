@@ -4,40 +4,50 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Threading;
 using System.Threading;
+using System.Collections.Generic;
 using TimerShared;
 
 namespace DeskFences
 {
+    internal sealed class PowerOffState
+    {
+        public static readonly PowerOffState Idle = new PowerOffState(false, false, false, TimeSpan.Zero);
+        public readonly bool Active, Running, Paused;
+        public readonly TimeSpan Left;
+
+        public PowerOffState(bool active, bool running, bool paused, TimeSpan left)
+        {
+            Active = active;
+            Running = running;
+            Paused = paused;
+            Left = left;
+        }
+    }
+
     /// <summary>
-    /// The clock's shutdown timer. The timer itself lives in TimerCore, shared with the Shutdown Timer app:
-    /// both show and control the same timer, and whichever of them is running shuts the PC down.
+    /// Owns the shutdown timer on a dedicated worker. UI code only queues commands and reads immutable snapshots;
+    /// disk access and shutdown.exe never run on the WPF dispatcher.
     /// </summary>
     internal sealed class PowerOffTimer
     {
         readonly App host;
         readonly TimerCore core;
-        readonly object coreGate = new object();
-        int tickQueued;
+        readonly object queueGate = new object();
+        readonly object stateGate = new object();
+        readonly Queue<Action> commands = new Queue<Action>();
+        readonly AutoResetEvent wake = new AutoResetEvent(false);
+        readonly Thread worker;
+        PowerOffState snapshot;
 
         public PowerOffTimer(App host)
         {
             this.host = host;
             core = new TimerCore { Comment = L.T("DeskFences: таймер вимкнення") };
-            MigrateOldTimer();
-            var tick = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
-            tick.Tick += delegate
-            {
-                if (Interlocked.Exchange(ref tickQueued, 1) != 0) return;
-                ThreadPool.QueueUserWorkItem(delegate
-                {
-                    try { lock (coreGate) core.Tick(); }
-                    catch (Exception ex) { App.Log(ex); }
-                    finally { Interlocked.Exchange(ref tickQueued, 0); }
-                });
-            };
-            tick.Start();
+            snapshot = ReadSnapshot();
+            worker = new Thread(WorkerLoop) { IsBackground = true, Name = "DeskFences shutdown timer" };
+            worker.Start();
+            QueueCore(MigrateOldTimer);
         }
 
         /// <summary>A timer set by an earlier DeskFences (kept in its own settings) moves to the shared timer.</summary>
@@ -56,21 +66,42 @@ namespace DeskFences
             }
             c.PowerOffAt = 0;
             c.PowerOffPaused = 0;
-            host.SaveSoon();
+            host.Dispatcher.BeginInvoke(new Action(host.SaveSoon));
         }
 
-        public bool Paused { get { lock (coreGate) return core.Paused; } }
-        public bool Running { get { lock (coreGate) return core.Running; } }
-        public bool Active { get { lock (coreGate) return core.Active; } }
-        public TimeSpan Left { get { lock (coreGate) return core.Left; } }
+        PowerOffState ReadSnapshot()
+        {
+            return new PowerOffState(core.Active, core.Running, core.Paused, core.Left);
+        }
+
+        void WorkerLoop()
+        {
+            while (true)
+            {
+                wake.WaitOne(1000);
+                Action[] batch;
+                lock (queueGate)
+                {
+                    batch = commands.ToArray();
+                    commands.Clear();
+                }
+                foreach (var command in batch)
+                {
+                    try { command(); }
+                    catch (Exception ex) { App.Log(ex); }
+                }
+                try { core.Tick(); }
+                catch (Exception ex) { App.Log(ex); }
+                lock (stateGate) snapshot = ReadSnapshot();
+            }
+        }
+
+        internal PowerOffState Snapshot { get { lock (stateGate) return snapshot; } }
 
         void QueueCore(Action work)
         {
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                try { lock (coreGate) work(); }
-                catch (Exception ex) { App.Log(ex); }
-            });
+            lock (queueGate) commands.Enqueue(work);
+            wake.Set();
         }
 
         public void Start(TimeSpan span) { QueueCore(() => core.Start(span)); }
@@ -112,12 +143,27 @@ namespace DeskFences
                 Native.ApplyWindowEffects(h, true);
             };
 
+            PowerOffState state = Snapshot;
             int total = 0; // minutes
-            if (Active) total = (int)Math.Ceiling(Left.TotalMinutes);
+            if (state.Active) total = (int)Math.Ceiling(state.Left.TotalMinutes);
             if (total <= 0) total = 60;
 
             var outer = new Border { Width = 400, CornerRadius = new CornerRadius(8), Background = Ui.Panel(0xEE, 0x2B, 0xF9) };
             var dock = new DockPanel();
+
+            var close = new Button { Content = "×", Width = 28, Height = 28, FontSize = 18, Padding = new Thickness(0) };
+            close.SetResourceReference(FrameworkElement.StyleProperty, "SubtleButton");
+            close.Click += delegate { w.Close(); };
+            var headerGrid = new Grid { Margin = new Thickness(20, 0, 12, 0) };
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition());
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var headerTitle = new TextBlock { Text = L.T("Таймер вимкнення"), FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(close, 1);
+            headerGrid.Children.Add(headerTitle);
+            headerGrid.Children.Add(close);
+            var header = new Border { Height = 48, Background = host.TitleBarBrush, Child = headerGrid };
+            DockPanel.SetDock(header, Dock.Top);
+            header.MouseLeftButtonDown += (s, e) => { if (e.ChangedButton == MouseButton.Left) { try { w.DragMove(); } catch { } e.Handled = true; } };
 
             // ---- footer
             var footer = new Border
@@ -133,7 +179,7 @@ namespace DeskFences
             fg.ColumnDefinitions.Add(new ColumnDefinition());
             fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             fg.ColumnDefinitions.Add(new ColumnDefinition());
-            var ok = new Button { Content = L.T(Active ? "Перезапустити" : "Запустити"), IsDefault = true };
+            var ok = new Button { Content = L.T(state.Active ? "Перезапустити" : "Запустити"), IsDefault = true };
             ok.SetResourceReference(FrameworkElement.StyleProperty, "AccentButton");
             var cancel = new Button { Content = L.T("Скасувати"), IsCancel = true };
             cancel.SetResourceReference(FrameworkElement.StyleProperty, "SubtleButton");
@@ -214,10 +260,10 @@ namespace DeskFences
             };
 
             dock.Children.Add(footer);
+            dock.Children.Add(header);
             dock.Children.Add(body);
             outer.Child = dock;
             w.Content = outer;
-            w.MouseLeftButtonDown += delegate { try { w.DragMove(); } catch { } };
             w.Loaded += delegate { hours.Focus(); hours.SelectAll(); };
             w.PreviewKeyDown += (s, e) =>
             {

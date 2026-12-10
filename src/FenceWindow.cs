@@ -829,7 +829,11 @@ namespace DeskFences
                 var expected = files.Select(f => Path.Combine(target, Path.GetFileName(f.TrimEnd('\\')))).ToArray();
                 Host.AssignToFence(expected, Cfg, false);
             }
-            Shell.FileOp(move ? Shell.FO_MOVE : Shell.FO_COPY, files, target);
+            Shell.FileOp(move ? Shell.FO_MOVE : Shell.FO_COPY, files, target, () =>
+            {
+                try { Dispatcher.BeginInvoke(new Action(Host.RefreshFileViews)); }
+                catch (InvalidOperationException) { }
+            });
         }
 
         void ChangeFolder()

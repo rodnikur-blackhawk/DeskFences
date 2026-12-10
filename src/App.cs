@@ -534,6 +534,13 @@ namespace DeskFences
             SyncExplorerIcons();
         }
 
+        /// <summary>Refreshes the desktop and folder-backed sections after a completed shell move or copy.</summary>
+        internal void RefreshFileViews()
+        {
+            RefreshDesktop(true);
+            foreach (var f in FenceWindows().Where(x => !x.Cfg.IsDesktop && x.IsLoaded)) f.Reload();
+        }
+
         bool quitting;
 
         /// <summary>

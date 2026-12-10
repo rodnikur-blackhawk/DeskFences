@@ -150,13 +150,7 @@ namespace DeskFences
             {
                 // Menu of a widget: the widget itself must be the active window, otherwise the menu closes at once.
                 m.PlacementTarget = target;
-                if (!haveCursor)
-                {
-                    Point p = Mouse.GetPosition(target);
-                    m.Placement = PlacementMode.RelativePoint;
-                    m.HorizontalOffset = p.X - 8;
-                    m.VerticalOffset = p.Y - 8;
-                }
+                if (!haveCursor) { Point p = Mouse.GetPosition(target); m.Placement = PlacementMode.RelativePoint; m.HorizontalOffset = p.X - 8; m.VerticalOffset = p.Y - 8; }
                 var w = Window.GetWindow(target);
                 if (w != null && !w.IsActive) w.Activate();
             }
@@ -164,12 +158,27 @@ namespace DeskFences
             {
                 // Tray menu: there is no window of ours, so make the menu foreground to let a click elsewhere close it.
                 if (!haveCursor) m.Placement = PlacementMode.MousePoint;
-                m.Opened += delegate
-                {
-                    var src = PresentationSource.FromVisual(m) as HwndSource;
-                    if (src != null) Native.SetForegroundWindow(src.Handle);
-                };
             }
+            m.Opened += delegate
+            {
+                var src = PresentationSource.FromVisual(m) as HwndSource;
+                if (src == null) return;
+                if (haveCursor)
+                {
+                    int x = cursor.X - 8, y = cursor.Y - 8;
+                    int width = (int)Math.Ceiling(m.ActualWidth * scale), height = (int)Math.Ceiling(m.ActualHeight * scale);
+                    try
+                    {
+                        var area = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(cursor.X, cursor.Y)).WorkingArea;
+                        if (x + width > area.Right) x = cursor.X - width + 8;
+                        if (y + height > area.Bottom) y = cursor.Y - height + 8;
+                        x = Math.Max(area.Left, x); y = Math.Max(area.Top, y);
+                    }
+                    catch { }
+                    Native.SetWindowPos(src.Handle, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010 /* NOSIZE | NOZORDER | NOACTIVATE */);
+                }
+                if (target == null) Native.SetForegroundWindow(src.Handle);
+            };
             m.IsOpen = true;
         }
 

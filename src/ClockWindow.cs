@@ -119,7 +119,7 @@ namespace DeskFences
             Typography.SetNumeralAlignment(timerText, FontNumeralAlignment.Tabular);
             pauseButton = RowButton("pause", () =>
             {
-                if (Host.PowerOff.Paused) Host.PowerOff.Resume(); else Host.PowerOff.Pause();
+                if (Host.PowerOff.Snapshot.Paused) Host.PowerOff.Resume(); else Host.PowerOff.Pause();
                 UpdateTimerRow();
             });
             var cancel = RowButton("cancel", () => { Host.PowerOff.Cancel(); UpdateTimerRow(); });
@@ -147,23 +147,24 @@ namespace DeskFences
         {
             if (timerRow == null) return;
             var pt = Host.PowerOff;
-            bool on = pt != null && pt.Active;
+            PowerOffState state = pt == null ? PowerOffState.Idle : pt.Snapshot;
+            bool on = state.Active;
             // The timer takes the date's place in the same slot: the widget keeps its size.
             var v = on ? Visibility.Visible : Visibility.Collapsed;
             if (timerRow.Visibility != v) timerRow.Visibility = v;
             var dv = on ? Visibility.Hidden : Visibility.Visible;
             if (date.Visibility != dv) date.Visibility = dv;
             if (!on) return;
-            string left = PowerOffTimer.Format(pt.Left);
-            string text = pt.Paused ? L.F("Пауза · {0}", left) : left;
+            string left = PowerOffTimer.Format(state.Left);
+            string text = state.Paused ? L.F("Пауза · {0}", left) : left;
             if (timerText.Text != text) timerText.Text = text;
-            timerRow.ToolTip = pt.Paused ? L.T("Таймер вимкнення на паузі") : L.F("Вимкнення через {0}", left);
-            bool warn = pt.Running && pt.Left.TotalSeconds <= 60;
-            Brush fg = warn ? (Ui.Light ? Ui.Brush(0xFF, 0xC4, 0x2B, 0x1C) : Ui.Brush(0xFF, 0xFF, 0x99, 0xA4)) : (pt.Paused ? Host.TextSecondary : Ui.Ink);
+            timerRow.ToolTip = state.Paused ? L.T("Таймер вимкнення на паузі") : L.F("Вимкнення через {0}", left);
+            bool warn = state.Running && state.Left.TotalSeconds <= 60;
+            Brush fg = warn ? (Ui.Light ? Ui.Brush(0xFF, 0xC4, 0x2B, 0x1C) : Ui.Brush(0xFF, 0xFF, 0x99, 0xA4)) : (state.Paused ? Host.TextSecondary : Ui.Ink);
             timerText.Foreground = fg;
             timerGlyph.Stroke = fg;
-            if (pauseShowsPlay != pt.Paused) { pauseShowsPlay = pt.Paused; pauseButton.Content = Ui.LineIcon(pt.Paused ? "play" : "pause", 12); }
-            pauseButton.ToolTip = L.T(pt.Paused ? "Продовжити" : "Пауза");
+            if (pauseShowsPlay != state.Paused) { pauseShowsPlay = state.Paused; pauseButton.Content = Ui.LineIcon(state.Paused ? "play" : "pause", 12); }
+            pauseButton.ToolTip = L.T(state.Paused ? "Продовжити" : "Пауза");
         }
 
 
