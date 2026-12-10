@@ -26,6 +26,14 @@ namespace DeskFences
         System.Windows.Forms.NotifyIcon tray;
         ClockWindow clock;
         internal PowerOffTimer PowerOff;
+        internal Window TimerDialogOwner
+        {
+            get
+            {
+                if (clock != null && clock.IsVisible) return clock;
+                return Widgets.FirstOrDefault(w => w is FenceWindow && w.IsVisible);
+            }
+        }
         DispatcherTimer saveTimer, recreateTimer, desktopTimer;
         HwndSource msgSource;
         int taskbarCreatedMsg;

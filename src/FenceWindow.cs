@@ -336,7 +336,13 @@ namespace DeskFences
         {
             bool c = Cfg.Collapsed;
             contentGrid.Visibility = c ? Visibility.Collapsed : Visibility.Visible;
-            if (c) searchRow.Visibility = Visibility.Collapsed;
+            if (c)
+            {
+                // A collapsed section cannot show its search field. Clear its filter as well, or expanding it
+                // later can leave every icon hidden behind a search row the user cannot see.
+                if (searchBox != null && searchBox.Text.Length > 0) searchBox.Clear();
+                searchRow.Visibility = Visibility.Collapsed;
+            }
             titleBar.BorderThickness = new Thickness(0, 0, 0, c ? 0 : 1);
             titleBar.CornerRadius = c ? new CornerRadius(8) : new CornerRadius(8, 8, 0, 0);
             if (c)
@@ -362,6 +368,8 @@ namespace DeskFences
         // ================================================================== loading
         public void Reload()
         {
+            // Search is an explicit, visible mode. Never keep filtering while its field is hidden.
+            if (searchRow.Visibility != Visibility.Visible && searchBox.Text.Length > 0) searchBox.Clear();
             if (token != null) token.Cancelled = true;
             token = new IconLoader.Token();
             var prevSel = new HashSet<string>(items.Where(i => i.Selected).Select(i => i.Path), StringComparer.OrdinalIgnoreCase);
@@ -695,7 +703,7 @@ namespace DeskFences
 
         void ApplyFilter()
         {
-            string q = searchBox.Text.Trim();
+            string q = searchRow.Visibility == Visibility.Visible ? searchBox.Text.Trim() : "";
             int visible = 0;
             foreach (var it in items)
             {

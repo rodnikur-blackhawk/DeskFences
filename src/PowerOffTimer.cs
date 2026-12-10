@@ -126,14 +126,16 @@ namespace DeskFences
                 ResizeMode = ResizeMode.NoResize,
                 SizeToContent = SizeToContent.WidthAndHeight,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                // This is a non-modal tool window. Keeping it topmost blocks the widgets and their popup menus
-                // after the timer is opened, even though the rest of DeskFences is meant to stay usable.
+                // Keep the timer editor owned by a DeskFences widget so closing it returns activation to the
+                // desktop widgets. The countdown itself does not keep any window open.
                 Topmost = false,
                 ShowInTaskbar = false,
                 Background = Brushes.Transparent,
                 FontFamily = host.UiFont,
                 Foreground = Ui.Ink
             };
+            var owner = host.TimerDialogOwner;
+            if (owner != null) w.Owner = owner;
             TextOptions.SetTextRenderingMode(w, TextRenderingMode.Grayscale);
             Ui.MakeGlassWindow(w, new Thickness(0));
             w.SourceInitialized += delegate
@@ -183,7 +185,6 @@ namespace DeskFences
             ok.SetResourceReference(FrameworkElement.StyleProperty, "AccentButton");
             var cancel = new Button { Content = L.T("Скасувати"), IsCancel = true };
             cancel.SetResourceReference(FrameworkElement.StyleProperty, "SubtleButton");
-            // The window is not modal (the desktop stays usable), so IsCancel alone would not close it.
             cancel.Click += delegate { w.Close(); };
             Grid.SetColumn(cancel, 2);
             fg.Children.Add(ok);
@@ -272,8 +273,7 @@ namespace DeskFences
             };
             w.Closed += delegate { open = null; };
             open = w;
-            w.Show();
-            w.Activate();
+            w.ShowDialog();
         }
 
         /// <summary>A number field with − / + buttons; the wheel and the arrow keys change it too.</summary>
