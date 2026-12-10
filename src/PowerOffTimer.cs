@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using System.Threading;
 using TimerShared;
 
 namespace DeskFences
@@ -17,6 +18,8 @@ namespace DeskFences
     {
         readonly App host;
         readonly TimerCore core;
+        readonly object coreGate = new object();
+        int tickQueued;
 
         public PowerOffTimer(App host)
         {
@@ -24,7 +27,16 @@ namespace DeskFences
             core = new TimerCore { Comment = L.T("DeskFences: таймер вимкнення") };
             MigrateOldTimer();
             var tick = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
-            tick.Tick += delegate { try { core.Tick(); } catch (Exception ex) { App.Log(ex); } };
+            tick.Tick += delegate
+            {
+                if (Interlocked.Exchange(ref tickQueued, 1) != 0) return;
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try { lock (coreGate) core.Tick(); }
+                    catch (Exception ex) { App.Log(ex); }
+                    finally { Interlocked.Exchange(ref tickQueued, 0); }
+                });
+            };
             tick.Start();
         }
 
@@ -47,15 +59,24 @@ namespace DeskFences
             host.SaveSoon();
         }
 
-        public bool Paused { get { return core.Paused; } }
-        public bool Running { get { return core.Running; } }
-        public bool Active { get { return core.Active; } }
-        public TimeSpan Left { get { return core.Left; } }
+        public bool Paused { get { lock (coreGate) return core.Paused; } }
+        public bool Running { get { lock (coreGate) return core.Running; } }
+        public bool Active { get { lock (coreGate) return core.Active; } }
+        public TimeSpan Left { get { lock (coreGate) return core.Left; } }
 
-        public void Start(TimeSpan span) { core.Start(span); }
-        public void Pause() { core.Pause(); }
-        public void Resume() { core.Resume(); }
-        public void Cancel() { core.Cancel(); }
+        void QueueCore(Action work)
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try { lock (coreGate) work(); }
+                catch (Exception ex) { App.Log(ex); }
+            });
+        }
+
+        public void Start(TimeSpan span) { QueueCore(() => core.Start(span)); }
+        public void Pause() { QueueCore(core.Pause); }
+        public void Resume() { QueueCore(core.Resume); }
+        public void Cancel() { QueueCore(core.Cancel); }
 
         /// <summary>"1:05:09" or "4:09".</summary>
         public static string Format(TimeSpan t) { return TimerCore.Format(t); }

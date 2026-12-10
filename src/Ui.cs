@@ -136,33 +136,34 @@ namespace DeskFences
 
         public static void OpenAtMouse(ContextMenu m, UIElement target)
         {
+            Native.POINT cursor;
+            double scale = App.Instance == null || App.Instance.SystemScale <= 0 ? 1 : App.Instance.SystemScale;
+            bool haveCursor = Native.GetCursorPos(out cursor);
+            if (haveCursor)
+            {
+                // Explicit screen coordinates avoid WPF resolving a popup to (0, 0), both with and without a target.
+                m.Placement = PlacementMode.AbsolutePoint;
+                m.HorizontalOffset = cursor.X / scale - 8;
+                m.VerticalOffset = cursor.Y / scale - 8;
+            }
             if (target != null)
             {
                 // Menu of a widget: the widget itself must be the active window, otherwise the menu closes at once.
                 m.PlacementTarget = target;
-                // MousePoint is unreliable when a target is set: WPF can treat the mouse position as
-                // screen coordinates instead of coordinates in the target, which puts the menu at (0, 0).
-                Point p = Mouse.GetPosition(target);
-                m.Placement = PlacementMode.RelativePoint;
-                m.HorizontalOffset = p.X - 8;
-                m.VerticalOffset = p.Y - 8;
+                if (!haveCursor)
+                {
+                    Point p = Mouse.GetPosition(target);
+                    m.Placement = PlacementMode.RelativePoint;
+                    m.HorizontalOffset = p.X - 8;
+                    m.VerticalOffset = p.Y - 8;
+                }
                 var w = Window.GetWindow(target);
                 if (w != null && !w.IsActive) w.Activate();
             }
             else
             {
                 // Tray menu: there is no window of ours, so make the menu foreground to let a click elsewhere close it.
-                // MousePoint can resolve to (0, 0) for a ContextMenu without a PlacementTarget. Use the
-                // native screen cursor position directly and convert pixels to WPF device-independent units.
-                Native.POINT cursor;
-                double scale = App.Instance == null || App.Instance.SystemScale <= 0 ? 1 : App.Instance.SystemScale;
-                if (Native.GetCursorPos(out cursor))
-                {
-                    m.Placement = PlacementMode.AbsolutePoint;
-                    m.HorizontalOffset = cursor.X / scale - 8;
-                    m.VerticalOffset = cursor.Y / scale - 8;
-                }
-                else m.Placement = PlacementMode.MousePoint;
+                if (!haveCursor) m.Placement = PlacementMode.MousePoint;
                 m.Opened += delegate
                 {
                     var src = PresentationSource.FromVisual(m) as HwndSource;

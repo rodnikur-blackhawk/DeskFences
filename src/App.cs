@@ -1031,7 +1031,6 @@ namespace DeskFences
             if (oldStyle) m.Items.Add(Ui.Check(L.T("Замінити робочий стіл Windows (без його меню й виділення)"), Config.HideDesktopIcons, () => SetHideDesktopIcons(!Config.HideDesktopIcons)));
             m.Items.Add(Ui.Check(L.T("Годинник"), Config.ShowClock, () => SetClock(!Config.ShowClock)));
             m.Items.Add(Ui.MI(L.T("Таймер вимкнення…"), "", () => PowerOff.ShowDialog()));
-            m.Items.Add(Ui.Check(L.T("Кошик і Цей комп’ютер"), Config.ShowSystemIcons, () => { Config.ShowSystemIcons = !Config.ShowSystemIcons; UpdateSystemIcons(); SaveSoon(); }));
             m.Items.Add(Ui.Check(L.T("Пункти в меню робочого столу"), Config.DesktopMenu, () =>
             {
                 Config.DesktopMenu = !Config.DesktopMenu;
