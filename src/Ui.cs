@@ -152,8 +152,17 @@ namespace DeskFences
             else
             {
                 // Tray menu: there is no window of ours, so make the menu foreground to let a click elsewhere close it.
-                // With no PlacementTarget, MousePoint uses the actual screen cursor position (including the tray).
-                m.Placement = PlacementMode.MousePoint;
+                // MousePoint can resolve to (0, 0) for a ContextMenu without a PlacementTarget. Use the
+                // native screen cursor position directly and convert pixels to WPF device-independent units.
+                Native.POINT cursor;
+                double scale = App.Instance == null || App.Instance.SystemScale <= 0 ? 1 : App.Instance.SystemScale;
+                if (Native.GetCursorPos(out cursor))
+                {
+                    m.Placement = PlacementMode.AbsolutePoint;
+                    m.HorizontalOffset = cursor.X / scale - 8;
+                    m.VerticalOffset = cursor.Y / scale - 8;
+                }
+                else m.Placement = PlacementMode.MousePoint;
                 m.Opened += delegate
                 {
                     var src = PresentationSource.FromVisual(m) as HwndSource;
